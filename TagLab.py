@@ -120,6 +120,7 @@ from source.Tools import Tools
 # training modules
 from models.coral_dataset import CoralsDataset
 import models.training as training
+import models.trainYolo11 as trainYolo
 
 
 # LOGGING
@@ -1707,15 +1708,25 @@ class TagLab(QMainWindow):
                                         f"Use the Georefering Tool to georeference the current map.")
                 else:
                     # export data
-					#################
+                    #################
 
-					# image is just georeferenced
+                    folderName = QFileDialog.getExistingDirectory(self,
+                                                                  "Choose a folder to export your project for the Reef Archive platform",
+                                                                  "")
+                    if folderName:
+                        # image is just georeferenced
 
-					# working area as shapefile 
+                        # working area as shapefile
+                        output_filename = os.path.join(folderName, "working_area.shp")
+                        wa_poly = rasterops.createPolygonFromWorkingArea(self.project.working_area,
+                                                                             image.georef_filename)
+                        rasterops.write_a_single_polygon_as_shapefile(image, wa_poly, image.georef_filename,
+                                                                          output_filename)
 
-					# annotations as shapefile
-
-                    pass
+                        # annotations as shapefile
+                        output_filename = os.path.join(folderName, "annotations.shp")
+                        rasterops.write_annotations_as_shapefile(self.project, image, image.annotations,
+                                                                         image.georef_filename, output_filename)
 
     @pyqtSlot()
     def exportGenetSVG(self):
@@ -5847,6 +5858,28 @@ class TagLab(QMainWindow):
         self.trainResultsWidget.show()
 
     @pyqtSlot()
+    def trainYoloNetwork(self):
+
+        params = (
+            self.trainYourNetworkWidget
+            .getYoloTrainingParams()
+        )
+        self.setupProgressBar()
+        self.progress_bar.hidePerc()
+        self.progress_bar.setMessage( "Training YOLO-v11")
+
+        QApplication.processEvents()
+
+        try:
+            trainYolo.trainYOLOSeg(params,log_callback = self.trainYourNetworkWidget.appendYoloLog)
+
+        finally:
+
+            self.deleteProgressBar()
+            self.deleteTrainYourNetworkWidget()
+
+
+    @pyqtSlot()
     def confirmTraining(self):
         """
         It saves the classifier created with the Train-Your-Network feature.
@@ -5888,9 +5921,24 @@ class TagLab(QMainWindow):
         if self.trainYourNetworkWidget is None:
             self.trainYourNetworkWidget = QtTYNWidget(self.project.labels, self.TAGLAB_VERSION, parent=self)
             self.trainYourNetworkWidget.setWindowModality(Qt.WindowModal)
-            self.trainYourNetworkWidget.launchTraining.connect(self.trainNewNetwork)
+            self.trainYourNetworkWidget.launchTraining.connect(self.launchNetworkTraining)
         self.trainYourNetworkWidget.show()
 
+    @pyqtSlot()
+    def launchNetworkTraining(self):
+
+        self.trainYourNetworkWidget.yoloLog.clear()
+
+        # DeepLab
+        if self.trainYourNetworkWidget.modelStack.currentIndex() == 1:
+            self.trainNewNetwork()
+            return
+        # YOLO
+        if self.trainYourNetworkWidget.modelStack.currentIndex() == 2:
+            self.trainYourNetworkWidget.appendYoloLog("Starting YOLO training...\n")
+            self.trainYoloNetwork()
+
+            return
 
     @pyqtSlot()
     def openDatasetManager(self):
@@ -5898,7 +5946,6 @@ class TagLab(QMainWindow):
         if self.datasetManagerWidget is None:
             self.datasetManagerWidget = QtDatasetManagerWidget(self.project.labels, self.TAGLAB_VERSION, parent=self)
             self.datasetManagerWidget.setWindowModality(Qt.WindowModal)
-            # self.trainYourNetworkWidget.launchTraining.connect(self.trainNewNetwork)
         self.datasetManagerWidget.show()
 
     @pyqtSlot()
